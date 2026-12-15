@@ -1,0 +1,21 @@
+{
+  "name": "kk-cafe-functions",
+  "main": "lib/index.js",
+  "scripts": {
+    "build": "tsc",
+    "serve": "npm run build && firebase emulators:start --only functions"
+  },
+  "engines": {"node": "20"},
+  "dependencies": {
+    "cors": "latest",
+    "express": "latest",
+    "firebase-admin": "latest",
+    "firebase-functions": "latest",
+    "razorpay": "latest"
+  },
+  "devDependencies": {
+    "@types/cors": "latest",
+    "@types/express": "latest",
+    "typescript": "latest"
+  }
+}
