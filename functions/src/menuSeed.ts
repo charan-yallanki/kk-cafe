@@ -25,11 +25,12 @@ export async function seedMenu() {
   initializeApp()
   const db = getFirestore()
   const batch = db.batch()
-  for (const [category, items] of Object.entries(menu)) {
+  for (const [categoryIndex, [category, items]] of Object.entries(menu).entries()) {
     batch.set(db.collection('categories').doc(category.toLowerCase().replace(/[^a-z0-9]+/g, '-')), { name: category, active: true })
-    for (const [name, price] of items) {
+    for (const [itemIndex, [name, price]] of items.entries()) {
       const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-      batch.set(db.collection('foodItems').doc(id), { name, category, price, available: true, description: `${name} — freshly prepared at KK CAFÉ.`, updatedAt: FieldValue.serverTimestamp() })
+      const image = `https://loremflickr.com/800/600/${encodeURIComponent(`${name} food`)}?lock=${categoryIndex * 100 + itemIndex + 1}`
+      batch.set(db.collection('foodItems').doc(id), { name, category, price, image, available: true, description: `${name} — freshly prepared at KK CAFÉ.`, updatedAt: FieldValue.serverTimestamp() })
     }
   }
   await batch.commit()

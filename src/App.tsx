@@ -1,9 +1,52 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, Route, Routes, useNavigate } from 'react-router-dom'
 import { Bell, ChevronRight, Clock3, Minus, Plus, Search, ShoppingBag, Store, Trash2, UserRound } from 'lucide-react'
-import { categories, menu, type MenuItem } from './menu'
+import { categories, menu, saveMenuImage, getMenuImageOverrides, type MenuItem } from './menu'
 
 type CartLine = MenuItem & { quantity: number }
+
+type OrderStatus = 'New' | 'Preparing' | 'Ready' | 'Completed'
+type CafeOrder = {
+  id: string
+  items: { name: string; quantity: number; price: number }[]
+  service: 'Takeaway' | 'Dine-in'
+  slot: string
+  instructions: string
+  status: OrderStatus
+  total: number
+  createdAt: string
+}
+
+const ordersKey = 'kk-cafe-orders'
+
+function getOrders(): CafeOrder[] {
+  try {
+    return JSON.parse(localStorage.getItem(ordersKey) || '[]') as CafeOrder[]
+  } catch {
+    return []
+  }
+}
+
+function saveOrders(orders: CafeOrder[]) {
+  localStorage.setItem(ordersKey, JSON.stringify(orders))
+  window.dispatchEvent(new Event('kk-cafe-orders-updated'))
+}
+
+function useOrders() {
+  const [orders, setOrders] = useState<CafeOrder[]>(getOrders)
+
+  useEffect(() => {
+    const refresh = () => setOrders(getOrders())
+    window.addEventListener('storage', refresh)
+    window.addEventListener('kk-cafe-orders-updated', refresh)
+    return () => {
+      window.removeEventListener('storage', refresh)
+      window.removeEventListener('kk-cafe-orders-updated', refresh)
+    }
+  }, [])
+
+  return [orders, setOrders] as const
+}
 
 const formatPrice = (value: number) => `₹${value}`
 
@@ -95,20 +138,36 @@ function StudentHome({ cart, add, update }: { cart: CartLine[]; add: (item: Menu
   )
 }
 
-function Cart({ cart, update, remove }: { cart: CartLine[]; update: (id: string, change: number) => void; remove: (id: string) => void }) {
+function Cart({ cart, update, remove, clear }: { cart: CartLine[]; update: (id: string, change: number) => void; remove: (id: string) => void; clear: () => void }) {
   const [service, setService] = useState<'Takeaway' | 'Dine-in'>('Takeaway')
   const [slot, setSlot] = useState('12:20 PM – 12:30 PM')
   const [payment] = useState<'Cash'>('Cash')
   const [placed, setPlaced] = useState(false)
+  const [placedOrderId, setPlacedOrderId] = useState('')
+  const [instructions, setInstructions] = useState('')
   const navigate = useNavigate()
   const subtotal = cart.reduce((n, i) => n + i.price * i.quantity, 0)
   const placeOrder = () => {
     if (!cart.length) return
+    const id = `KKC-${String(Date.now()).slice(-6)}`
+    const order: CafeOrder = {
+      id,
+      items: cart.map(item => ({ name: item.name, quantity: item.quantity, price: item.price })),
+      service,
+      slot,
+      instructions,
+      status: 'New',
+      total: subtotal,
+      createdAt: new Date().toISOString()
+    }
+    saveOrders([order, ...getOrders()])
+    setPlacedOrderId(id)
+    clear()
     setPlaced(true)
   }
   if (placed) return (
     <main className="checkout-page">
-      <section className="success-card"><div className="success-icon">✓</div><p>ORDER CONFIRMED</p><h1>Thanks! Your order is placed.</h1><h2>KKC-{String(Date.now()).slice(-6)}</h2><div className="order-details"><span><Clock3 /> {slot}</span><span><Store /> {service}</span></div><button className="primary" onClick={() => navigate('/orders')}>Track my order</button></section>
+      <section className="success-card"><div className="success-icon">✓</div><p>ORDER CONFIRMED</p><h1>Thanks! Your order is placed.</h1><h2>{placedOrderId}</h2><div className="order-details"><span><Clock3 /> {slot}</span><span><Store /> {service}</span></div><button className="primary" onClick={() => navigate('/orders')}>Track my order</button></section>
     </main>
   )
   return (
@@ -123,7 +182,7 @@ function Cart({ cart, update, remove }: { cart: CartLine[]; update: (id: string,
         <label>Collection option</label><div className="choice-grid">{(['Takeaway', 'Dine-in'] as const).map(value => <button key={value} className={service === value ? 'selected' : ''} onClick={() => setService(value)}>{value}</button>)}</div>
         <label>Available time slot</label><select value={slot} onChange={e => setSlot(e.target.value)}><option>12:00 PM – 12:10 PM</option><option>12:10 PM – 12:20 PM</option><option>12:20 PM – 12:30 PM</option><option>12:30 PM – 12:40 PM</option><option>12:40 PM – 12:50 PM</option><option>12:50 PM – 1:00 PM</option></select>
         <label>Payment</label><div className="choice-grid"><button className="selected">Cash</button><button disabled title="Requires Blaze billing">Online unavailable</button></div>
-        <textarea placeholder="Special instructions (optional)" />
+        <textarea value={instructions} onChange={event => setInstructions(event.target.value)} placeholder="Special instructions (optional)" />
         <div className="bill"><div><span>Subtotal</span><strong>{formatPrice(subtotal)}</strong></div><div><span>Taxes & charges</span><strong>₹0</strong></div><div className="total"><span>Total</span><strong>{formatPrice(subtotal)}</strong></div></div>
         <button className="place-order" onClick={placeOrder}>Place order · {formatPrice(subtotal)}</button>
       </aside>}
@@ -132,21 +191,100 @@ function Cart({ cart, update, remove }: { cart: CartLine[]; update: (id: string,
 }
 
 function Orders() {
-  return <main className="simple-page"><div className="page-heading"><p>STUDENT DASHBOARD</p><h1>My orders</h1></div><div className="order-card"><div><span className="status">PREPARING</span><h2>KKC-284197</h2><p>Veg Fried Rice × 1 · Lemon Juice × 1</p></div><div className="timeline"><span className="done">Placed</span><span className="done">Accepted</span><span className="current">Preparing</span><span>Ready</span></div></div></main>
+  const [orders] = useOrders()
+  return <main className="simple-page">
+    <div className="page-heading"><p>STUDENT DASHBOARD</p><h1>My orders</h1></div>
+    {orders.length === 0 ? <div className="empty-state"><ShoppingBag /><h3>No orders yet</h3><Link className="primary" to="/">Browse menu</Link></div> :
+      orders.map(order => {
+        const statusIndex = order.status === 'New' ? 0 : order.status === 'Preparing' ? 2 : order.status === 'Ready' ? 3 : 4
+        return <div className="order-card" key={order.id}>
+          <div><span className="status">{order.status === 'New' ? 'NEW · PLACED' : order.status.toUpperCase()}</span><h2>{order.id}</h2><p>{order.items.map(item => `${item.name} × ${item.quantity}`).join(' · ')}</p></div>
+          <div className="timeline">
+            <span className={statusIndex >= 0 ? 'done' : ''}>Placed</span>
+            <span className={statusIndex >= 1 ? 'done' : ''}>Accepted</span>
+            <span className={statusIndex >= 2 ? 'done' : statusIndex === 2 ? 'current' : ''}>Preparing</span>
+            <span className={statusIndex >= 3 ? 'done' : statusIndex === 3 ? 'current' : ''}>Ready</span>
+          </div>
+        </div>
+      })}
+  </main>
 }
 
 function Dashboard({ role }: { role: 'admin' | 'kitchen' }) {
   const kitchen = role === 'kitchen'
   const [filter, setFilter] = useState(kitchen ? 'New' : 'All')
+  const [activeView, setActiveView] = useState(kitchen ? 'Orders' : 'Overview')
+  const [photoOverrides, setPhotoOverrides] = useState<Record<string, string>>(getMenuImageOverrides())
+  const [orders] = useOrders()
   const filters = kitchen ? ['New', 'Preparing', 'Ready', 'Completed'] : ['All', 'Pending', 'Accepted', 'Ready', 'Completed']
+  const navigationItems = kitchen
+    ? ['Orders', 'Menu', 'Notifications']
+    : ['Overview', 'Orders', 'Students', 'Menu', 'Time Slots', 'Reports']
+
+  const updateMenuPhoto = (item: MenuItem, file: File | undefined) => {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return
+      saveMenuImage(item.id, reader.result)
+      setPhotoOverrides(current => ({ ...current, [item.id]: reader.result as string }))
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const updateOrderStatus = (orderId: string, status: OrderStatus) => {
+    saveOrders(getOrders().map(order => order.id === orderId ? { ...order, status } : order))
+  }
+
+  const visibleOrders = kitchen
+    ? orders.filter(order => filter === 'New'
+      ? order.status === 'New'
+      : order.status === (filter === 'Preparing' ? 'Preparing' : filter === 'Ready' ? 'Ready' : 'Completed'))
+    : orders.filter(order => {
+      if (filter === 'All') return true
+      const status = filter === 'Pending' ? 'New' : filter === 'Accepted' ? 'Preparing' : filter
+      return order.status === status
+    })
+
   return <main className={kitchen ? 'dashboard kitchen' : 'dashboard'}>
-    <aside className="side-nav"><Logo /><nav>{(kitchen ? ['Orders', 'Menu', 'Notifications'] : ['Overview', 'Orders', 'Students', 'Menu', 'Time Slots', 'Reports']).map((item) => <button key={item} className={item === (kitchen ? 'Orders' : 'Overview') ? 'active' : ''}>{item}</button>)}</nav></aside>
+    <aside className="side-nav"><Logo /><nav>{navigationItems.map((item) => <button key={item} className={item === activeView ? 'active' : ''} onClick={() => setActiveView(item)}>{item}</button>)}</nav></aside>
     <section className="dashboard-main"><div className="dashboard-heading"><div><p>{kitchen ? 'KITCHEN DISPLAY' : 'ADMIN DASHBOARD'}</p><h1>{kitchen ? 'Incoming orders' : 'Good morning'}</h1></div><span className="live-dot">LIVE</span></div>
-      {!kitchen && <div className="stats"><div><span>Total orders today</span><strong>148</strong><small>+12% this week</small></div><div><span>Today's revenue</span><strong>₹18,460</strong><small>64 online · 84 cash</small></div><div><span>Pending orders</span><strong>12</strong><small>Needs attention</small></div><div><span>Registered students</span><strong>1,824</strong><small>Active accounts</small></div></div>}
+      {!kitchen && activeView !== 'Menu' && <div className="stats"><div><span>Total orders today</span><strong>148</strong><small>+12% this week</small></div><div><span>Today's revenue</span><strong>₹18,460</strong><small>64 online · 84 cash</small></div><div><span>Pending orders</span><strong>12</strong><small>Needs attention</small></div><div><span>Registered students</span><strong>1,824</strong><small>Active accounts</small></div></div>}
+      {!kitchen && activeView === 'Menu' && <section className="admin-menu">
+        <div className="section-heading"><div><p>MENU PHOTOS</p><h2>Add or replace item photos</h2></div></div>
+        <div className="admin-menu-grid">
+          {menu.map(item => <article className="admin-menu-card" key={item.id}>
+            <img src={photoOverrides[item.id] || item.image} alt={item.name} />
+            <div><p className="category">{item.category}</p><h3>{item.name}</h3><strong>{formatPrice(item.price)}</strong></div>
+            <label className="photo-upload" htmlFor={`photo-${item.id}`}>Take / upload photo</label>
+            <input id={`photo-${item.id}`} type="file" accept="image/*" capture="environment" onChange={event => updateMenuPhoto(item, event.target.files?.[0])} />
+          </article>)}
+        </div>
+      </section>}
+      {(kitchen || activeView !== 'Menu') && <>
       <div className="filters">{filters.map(name => <button key={name} onClick={() => setFilter(name)} className={filter === name ? 'active' : ''}>{name}</button>)}</div>
       <div className={kitchen ? 'kitchen-grid' : 'admin-orders'}>
-        {[0,1,2].map(i => <article className="ticket" key={i}><div className="ticket-head"><div><p>{kitchen ? 'TAKEAWAY' : 'ORDER'}</p><h2>KKC-{284197 + i}</h2></div><span>12:{20 + i * 10} PM</span></div><div className="ticket-items"><div><strong>Veg Fried Rice</strong><span>× 1</span></div><div><strong>{i === 1 ? 'Chicken Burger' : 'Lemon Juice'}</strong><span>× {i === 2 ? 2 : 1}</span></div></div><p className="instruction">“{i === 1 ? 'Less spicy, please' : 'No onion'}”</p><div className="ticket-actions">{kitchen ? <><button>Accept</button><button className="ready">Mark ready</button></> : <><button>View</button><button className="ready">Accept</button></>}</div></article>)}
+        {visibleOrders.length === 0 ? <div className="empty-state"><ShoppingBag /><h3>No orders in this view</h3></div> :
+          visibleOrders.map(order => <article className="ticket" key={order.id}>
+            <div className="ticket-head"><div><p>{order.service.toUpperCase()}</p><h2>{order.id}</h2></div><span>{order.slot}</span></div>
+            <div className="ticket-items">{order.items.map(item => <div key={item.name}><strong>{item.name}</strong><span>× {item.quantity}</span></div>)}</div>
+            {order.instructions && <p className="instruction">“{order.instructions}”</p>}
+            <div className="ticket-actions">
+              {kitchen ? <>
+                {order.status === 'New' && <button onClick={() => updateOrderStatus(order.id, 'Preparing')}>Accept</button>}
+                {order.status === 'Preparing' && <button className="ready" onClick={() => updateOrderStatus(order.id, 'Ready')}>Mark ready</button>}
+                {order.status === 'Ready' && <button className="ready" onClick={() => updateOrderStatus(order.id, 'Completed')}>Complete</button>}
+                {order.status === 'Completed' && <button disabled>Completed</button>}
+              </> : <>
+                <button disabled>{order.status}</button>
+                {order.status === 'New' && <button className="ready" onClick={() => updateOrderStatus(order.id, 'Preparing')}>Accept</button>}
+                {order.status === 'Preparing' && <button className="ready" onClick={() => updateOrderStatus(order.id, 'Ready')}>Mark ready</button>}
+                {order.status === 'Ready' && <button className="ready" onClick={() => updateOrderStatus(order.id, 'Completed')}>Complete</button>}
+              </>}
+            </div>
+          </article>)}
       </div>
+      </>}
     </section>
   </main>
 }
@@ -160,10 +298,11 @@ export default function App() {
   const add = (item: MenuItem) => setCart(lines => [...lines, { ...item, quantity: 1 }])
   const update = (id: string, change: number) => setCart(lines => lines.map(line => line.id === id ? { ...line, quantity: line.quantity + change } : line).filter(line => line.quantity > 0))
   const remove = (id: string) => setCart(lines => lines.filter(line => line.id !== id))
+  const clear = () => setCart([])
   return (
     <Routes>
       <Route path="/" element={<><Header cartCount={cart.reduce((n, i) => n + i.quantity, 0)} /><StudentHome cart={cart} add={add} update={update} /></>} />
-      <Route path="/cart" element={<><Header cartCount={cart.reduce((n, i) => n + i.quantity, 0)} /><Cart cart={cart} update={update} remove={remove} /></>} />
+      <Route path="/cart" element={<><Header cartCount={cart.reduce((n, i) => n + i.quantity, 0)} /><Cart cart={cart} update={update} remove={remove} clear={clear} /></>} />
       <Route path="/orders" element={<><Header cartCount={cart.reduce((n, i) => n + i.quantity, 0)} /><Orders /></>} />
       <Route path="/profile" element={<><Header cartCount={cart.reduce((n, i) => n + i.quantity, 0)} /><Profile /></>} />
       <Route path="/kitchen" element={<Dashboard role="kitchen" />} />

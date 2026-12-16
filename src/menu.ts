@@ -48,15 +48,37 @@ const officialMenu: Record<string, [string, number][]> = {
   'Chicken Items': [['Chicken Kabab',99],['Boneless Chicken Kabab',149],['Chilly Chicken',149],['Chicken Manchurian',149],['Chicken 65',149],['Chicken Pepper Dry',149],['Lemon Chicken',149]]
 }
 
+const imageOverridesKey = 'kk-cafe-menu-image-overrides'
+
+export function getMenuImageOverrides(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(imageOverridesKey) || '{}') as Record<string, string>
+  } catch {
+    return {}
+  }
+}
+
+export function saveMenuImage(id: string, image: string) {
+  const overrides = getMenuImageOverrides()
+  overrides[id] = image
+  localStorage.setItem(imageOverridesKey, JSON.stringify(overrides))
+}
+
 export const categories = Object.keys(officialMenu)
-export const menu: MenuItem[] = Object.entries(officialMenu).flatMap(([category, items], categoryIndex) =>
-  items.map(([name, price], itemIndex) => ({
-    id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-    name,
-    category,
-    price,
-    description: `${name} — freshly prepared at KK CAFÉ.`,
-    image: `https://loremflickr.com/800/600/${encodeURIComponent(`${name} food`)}?lock=${categoryIndex * 100 + itemIndex + 1}`,
-    available: true
-  }))
-)
+export const menu: MenuItem[] = (() => {
+  const overrides = getMenuImageOverrides()
+  return Object.entries(officialMenu).flatMap(([category, items], categoryIndex) =>
+    items.map(([name, price], itemIndex) => {
+      const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+      return {
+        id,
+        name,
+        category,
+        price,
+        description: `${name} — freshly prepared at KK CAFÉ.`,
+        image: overrides[id] || `https://loremflickr.com/800/600/${encodeURIComponent(`${name} food`)}?lock=${categoryIndex * 100 + itemIndex + 1}`,
+        available: true
+      }
+    })
+  )
+})()
