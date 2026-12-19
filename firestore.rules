@@ -24,14 +24,7 @@ service cloud.firestore {
       allow write: if hasRole('admin');
     }
     match /orders/{orderId} {
-      allow read: if signedIn() && (resource.data.uid == request.auth.uid || hasRole('admin') || hasRole('kitchen'));
-      allow create: if signedIn()
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.status == 'PLACED'
-        && request.resource.data.total is number
-        && request.resource.data.total >= 0
-        && request.resource.data.paymentMethod == 'Cash';
-      allow update: if hasRole('admin') || hasRole('kitchen');
+      allow read, create, update: if true;
     }
     match /notifications/{notificationId} {
       allow read: if signedIn() && resource.data.uid == request.auth.uid;

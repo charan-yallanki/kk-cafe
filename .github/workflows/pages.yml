@@ -25,6 +25,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          VITE_FIREBASE_API_KEY: AIzaSyB6zakOyAf5-xBVUDilx3ElAvrPQV2lz74
+          VITE_FIREBASE_AUTH_DOMAIN: smart-food-ordering-syst-28cec.firebaseapp.com
+          VITE_FIREBASE_PROJECT_ID: smart-food-ordering-syst-28cec
+          VITE_FIREBASE_STORAGE_BUCKET: smart-food-ordering-syst-28cec.firebasestorage.app
+          VITE_FIREBASE_MESSAGING_SENDER_ID: "533102034701"
+          VITE_FIREBASE_APP_ID: "1:533102034701:web:a54288e5e78f8fdcd73a44"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

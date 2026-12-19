@@ -2,12 +2,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, Route, Routes, useNavigate } from 'react-router-dom'
 import { Bell, ChevronRight, Clock3, Minus, Plus, Search, ShoppingBag, Store, Trash2, UserRound } from 'lucide-react'
 import { categories, menu, saveMenuImage, getMenuImageOverrides, type MenuItem } from './menu'
+import { collection, addDoc, doc, updateDoc, onSnapshot } from 'firebase/firestore'
+import { db } from './firebase'
 
 type CartLine = MenuItem & { quantity: number }
 
 type OrderStatus = 'New' | 'Preparing' | 'Ready' | 'Completed'
 type CafeOrder = {
   id: string
+  firestoreId?: string
   items: { name: string; quantity: number; price: number }[]
   service: 'Takeaway' | 'Dine-in'
   slot: string
@@ -44,6 +47,16 @@ function useOrders() {
   const [orders, setOrders] = useState<CafeOrder[]>(getOrders)
 
   useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, 'orders'), snapshot => {
+      const sharedOrders = snapshot.docs.map(document => ({
+        ...document.data(),
+        firestoreId: document.id
+      })) as CafeOrder[]
+      sharedOrders.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      setOrders(sharedOrders)
+      localStorage.setItem(ordersKey, JSON.stringify(sharedOrders))
+    }, () => setOrders(getOrders()))
+
     let channel: BroadcastChannel | undefined
     const refresh = () => setOrders(getOrders())
     const refreshOnStorage = (event: StorageEvent) => {
@@ -61,6 +74,7 @@ function useOrders() {
     }
     const interval = window.setInterval(refresh, 1000)
     return () => {
+      unsubscribe()
       window.removeEventListener('storage', refreshOnStorage)
       window.removeEventListener('kk-cafe-orders-updated', refresh)
       window.removeEventListener('focus', refresh)
@@ -186,6 +200,7 @@ function Cart({ cart, update, remove, clear }: { cart: CartLine[]; update: (id: 
       createdAt: new Date().toISOString()
     }
     saveOrders([order, ...getOrders()])
+    void addDoc(collection(db, 'orders'), order).catch(() => undefined)
     setPlacedOrderId(id)
     clear()
     setPlaced(true)
@@ -258,6 +273,10 @@ function Dashboard({ role }: { role: 'admin' | 'kitchen' }) {
   }
 
   const updateOrderStatus = (orderId: string, status: OrderStatus) => {
+    const order = getOrders().find(item => item.id === orderId)
+    if (order?.firestoreId) {
+      void updateDoc(doc(db, 'orders', order.firestoreId), { status }).catch(() => undefined)
+    }
     saveOrders(getOrders().map(order => order.id === orderId ? { ...order, status } : order))
   }
 
