@@ -18,6 +18,7 @@ type CafeOrder = {
 }
 
 const ordersKey = 'kk-cafe-orders'
+const ordersChannelName = 'kk-cafe-orders'
 
 function getOrders(): CafeOrder[] {
   try {
@@ -30,18 +31,42 @@ function getOrders(): CafeOrder[] {
 function saveOrders(orders: CafeOrder[]) {
   localStorage.setItem(ordersKey, JSON.stringify(orders))
   window.dispatchEvent(new Event('kk-cafe-orders-updated'))
+  try {
+    const channel = new BroadcastChannel(ordersChannelName)
+    channel.postMessage(orders)
+    channel.close()
+  } catch {
+    // BroadcastChannel is optional; other refresh paths still keep tabs in sync.
+  }
 }
 
 function useOrders() {
   const [orders, setOrders] = useState<CafeOrder[]>(getOrders)
 
   useEffect(() => {
+    let channel: BroadcastChannel | undefined
     const refresh = () => setOrders(getOrders())
-    window.addEventListener('storage', refresh)
+    const refreshOnStorage = (event: StorageEvent) => {
+      if (event.key === ordersKey || event.key === null) refresh()
+    }
+    window.addEventListener('storage', refreshOnStorage)
     window.addEventListener('kk-cafe-orders-updated', refresh)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    try {
+      channel = new BroadcastChannel(ordersChannelName)
+      channel.addEventListener('message', refresh)
+    } catch {
+      // Polling below provides a fallback when BroadcastChannel is unavailable.
+    }
+    const interval = window.setInterval(refresh, 1000)
     return () => {
-      window.removeEventListener('storage', refresh)
+      window.removeEventListener('storage', refreshOnStorage)
       window.removeEventListener('kk-cafe-orders-updated', refresh)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+      channel?.close()
+      window.clearInterval(interval)
     }
   }, [])
 
